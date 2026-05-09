@@ -1,0 +1,78 @@
+package cmd
+
+import (
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/lxt507/alertmanager-webhook/config"
+	"github.com/lxt507/alertmanager-webhook/server"
+	feishu2 "github.com/lxt507/alertmanager-webhook/webhook/feishu"
+	"github.com/sirupsen/logrus"
+	"github.com/spf13/cobra"
+)
+
+var listenAddress string
+var emailEnabled bool
+var splitByStatus bool
+var cfgFile string
+
+var serverCmd = &cobra.Command{
+	Use:   "server",
+	Short: "start webhook server",
+	Run: func(cmd *cobra.Command, args []string) {
+		logrus.SetFormatter(&logrus.TextFormatter{
+			FullTimestamp: true,
+		})
+
+		if verbose {
+			logrus.SetReportCaller(true)
+			logrus.SetLevel(logrus.DebugLevel)
+		}
+
+		// cfg
+		cfg, err := config.Load(cfgFile)
+		handleErr(err)
+
+		// email helper
+		var emailHelper *feishu2.EmailHelper
+		if emailEnabled {
+			var err error
+			emailHelper, err = feishu2.NewEmailHelper(cfg.App)
+			handleErr(err)
+		}
+
+		// bots
+		bots := make(map[string]feishu2.IBot)
+		for group, botCfg := range cfg.Bots {
+			bot, err := feishu2.New(botCfg, emailHelper)
+			handleErr(err)
+			bots[group] = bot
+			logrus.Infof("bot %s created", group)
+		}
+
+		// start server
+		s := server.New(bots, splitByStatus)
+		go func() {
+			handleErr(s.Start(listenAddress))
+		}()
+
+		signalChan := make(chan os.Signal, 1)
+		signal.Notify(
+			signalChan,
+			syscall.SIGHUP,  // kill -SIGHUP XXXX
+			syscall.SIGINT,  // kill -SIGINT XXXX or Ctrl+c
+			syscall.SIGQUIT, // kill -SIGQUIT XXXX
+		)
+		<-signalChan
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(serverCmd)
+
+	serverCmd.Flags().StringVarP(&listenAddress, "listen", "l", "0.0.0.0:8000", "server listen address")
+	serverCmd.Flags().BoolVarP(&emailEnabled, "email", "e", false, "if email supported, need feishu appid/secret for enabling")
+	serverCmd.Flags().BoolVarP(&splitByStatus, "split", "", false, "if enabled, sending firing and resolved alerts in two notifications")
+	serverCmd.Flags().StringVarP(&cfgFile, "config", "c", "", "config file for bot webhook")
+}

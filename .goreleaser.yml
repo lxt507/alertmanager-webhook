@@ -1,0 +1,47 @@
+# This is an example .goreleaser.yml file with some sane defaults.
+# Make sure to check the documentation at http://goreleaser.com
+version: 2
+before:
+  hooks:
+    - go mod tidy
+builds:
+  - env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w -X github.com/xujiahua/alertmanager-webhook-feishu/cmd.version={{.Version}} -X github.com/xujiahua/alertmanager-webhook-feishu/cmd.commit={{.Commit}} -X github.com/xujiahua/alertmanager-webhook-feishu/cmd.date={{.Date}} -X github.com/xujiahua/alertmanager-webhook-feishu/cmd.builtBy=goreleaser
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+dockers:
+  -
+    # GOOS of the built binaries/packages that should be used.
+    goos: linux
+    # GOARCH of the built binaries/packages that should be used.
+    goarch: amd64
+    # Templates of the Docker image names.
+    image_templates:
+      - "johnxu1989/alertmanager-webhook-feishu:latest"
+      - "johnxu1989/alertmanager-webhook-feishu:{{ .Tag }}"
+
+    # Path to the Dockerfile (from the project root).
+    dockerfile: Dockerfile.goreleaser
+
+archives:
+  - name_template: >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else if eq .Arch "arm64" }}arm64
+      {{- else }}{{ .Arch }}{{ end }}
+checksum:
+  name_template: 'checksums.txt'
+snapshot:
+  name_template: "{{ .Tag }}"
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
